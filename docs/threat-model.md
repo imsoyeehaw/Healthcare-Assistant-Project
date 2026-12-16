@@ -1,6 +1,13 @@
-# Threat Model: Zero-Trust Personalised Healthcare Advisor
+# Threat Model: Healthcare Assistant project
 
 ## 1. System Architecture & Trust Boundaries
+need to mitigate the following:  
+- spoofing -- short lived JWT authenticaiton with strict user id enforcement at api layer    
+- tampering of storage/audit files -- strict pydantic schema validation on upload, append only, hash chained audit logs  
+- repudiation (denial of senstive record access) -- immutable audit trail with timestamps, user_id, action trtpes and SHA-256 hashing  
+- infomation leaks (pll etc.) -- use microsoft presidio? to strip identifiers pre storage per user, AES-256 encryption, mandatory WHERE user_id filtering before retrival  
+- denial of service through large files -- upload file size cap at 10mb?  
+- prompt injeciton through files -- uploaded chunks wrapped in patient_record XML delimtiers + LLM has no execution or outbound network acesss  
 
 ```mermaid
 flowchart LR
