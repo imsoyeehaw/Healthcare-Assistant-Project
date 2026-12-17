@@ -1,10 +1,21 @@
 import json
-from presidio_analyzer import AnalyzerEngine
+import re
+from presidio_analyzer import AnalyzerEngine, Pattern, PatternRecognizer
 from presidio_anonymizer import AnonymizerEngine
 from presidio_anonymizer.entities import OperatorConfig
 
 analyzer = AnalyzerEngine()
 anonymizer = AnonymizerEngine()
+
+# Custom recognizer to catch synthetic/alphanumeric names (e.g., Andrea7 Fritsch593)
+alphanumeric_name_pattern = Pattern(
+    name="synthetic_name_pattern",
+    regex=r"\b[A-Z][a-z]+\d+\b",
+    score=0.85,
+)
+analyzer.registry.add_recognizer(
+    PatternRecognizer(supported_entity="PERSON", patterns=[alphanumeric_name_pattern])
+)
 
 PII_ENTITIES = [
     "PERSON",
@@ -18,7 +29,7 @@ PII_ENTITIES = [
 
 
 def extract_clinical_summary(fhir_bytes: bytes) -> str:
-    """Extracts human-readable patient demographics and clinical entries from a FHIR R4 Bundle."""
+    """Extracts clinical entries while deterministically redacting structured Patient PII."""
     bundle = json.loads(fhir_bytes.decode("utf-8"))
     if bundle.get("resourceType") != "Bundle":
         raise ValueError("Invalid file: expected a FHIR R4 Bundle.")
@@ -29,11 +40,9 @@ def extract_clinical_summary(fhir_bytes: bytes) -> str:
         rtype = resource.get("resourceType")
 
         if rtype == "Patient":
-            name_obj = (resource.get("name") or [{}])[0]
-            full_name = f"{' '.join(name_obj.get('given', []))} {name_obj.get('family', '')}".strip()
-            dob = resource.get("birthDate", "Unknown")
+            # Deterministic redaction of known structured FHIR Patient fields
             gender = resource.get("gender", "Unknown")
-            lines.append(f"Patient: {full_name}, DOB: {dob}, Gender: {gender}")
+            lines.append(f"Patient: [PATIENT_NAME_REDACTED], DOB: [DOB_REDACTED], Gender: {gender}")
 
         elif rtype == "Condition":
             cond = resource.get("code", {}).get("text")
@@ -56,7 +65,7 @@ def extract_clinical_summary(fhir_bytes: bytes) -> str:
 
 
 def redact_pii(raw_text: str) -> dict:
-    """Detects and replaces PII tokens with bracketed entity tags."""
+    """Runs secondary NLP + regex PII scrubbing across unstructured clinical text."""
     results = analyzer.analyze(
         text=raw_text,
         entities=PII_ENTITIES,
