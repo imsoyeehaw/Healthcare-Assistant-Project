@@ -1,3 +1,5 @@
+# Specialised Healthcare Assistant 
+Detailed project progress logs and resources to be found at [Projects Homepage](https://imsoyeehaw.notion.site/Healthcare-Assistant-Project-43966c4728a180438721c32efc1685e9?source=copy_link)
 ## Backend info
 
 The backend is a **privacy-first ingestion pipeline** built with **FastAPI**. Rather than sending raw medical records directly to storage or an LLM, every uploaded file passes through strict validation, layered PII redaction, and per-user encryption before it is stored.
@@ -32,3 +34,9 @@ FHIR R4 JSON Upload (max 10 MB)
 5. Auditable API Response
    - Returns redaction summary (entity types & confidence scores),
      sanitized preview, nonce, and base64 ciphertext preview
+
+```
+
+
+
+
