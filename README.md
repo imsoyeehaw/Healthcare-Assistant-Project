@@ -1,6 +1,6 @@
 ## Backend info
 
-The backend (`backend/`) is a **privacy-first ingestion pipeline** built with **FastAPI**. Rather than sending raw medical records directly to storage or an LLM, every uploaded file passes through strict validation, layered PII redaction, and per-user encryption before it is stored.
+The backend is a **privacy-first ingestion pipeline** built with **FastAPI**. Rather than sending raw medical records directly to storage or an LLM, every uploaded file passes through strict validation, layered PII redaction, and per-user encryption before it is stored.
 
 ### Ingestion Pipeline
 
