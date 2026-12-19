@@ -15,22 +15,22 @@ services:
       - isolated_net
     restart: unless-stopped
 
-  ollama:
-    image: ollama/ollama:latest
-    container_name: health_ollama
-    ports:
-      - "127.0.0.1:11434:11434"
-    volumes:
-      - ollama_data:/root/.ollama
-    networks:
-      - isolated_net
-    restart: unless-stopped
+##  ollama: moved to native macos sillicon for efficiency
+ ##  container_name: health_ollama
+  ##  ports:
+     ## - "127.0.0.1:11434:11434"
+    ##volumes:
+      ##- ollama_data:/root/.ollama
+    ##networks:
+     ## - isolated_net
+    ##restart: unless-stopped
 
 volumes:
   pgdata:
   ollama_data:
 
+
 networks:
   isolated_net:
     driver: bridge
-    internal: true   # Blocks outbound internet access from containers inside this network
+    internal: true # Blocks outbound internet access from containers inside this network
