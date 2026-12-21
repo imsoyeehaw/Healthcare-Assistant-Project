@@ -33,4 +33,6 @@ volumes:
 networks:
   isolated_net:
     driver: bridge
-    internal: true # Blocks outbound internet access from containers inside this network
+    #internal: true # Blocks outbound internet access from containers inside this network
+# currently commentted out since the containerised backend would still need access to native macos ollama container for inference. 
+#If we want to block outbound internet access, we can uncomment this line and run ollama in a container instead of native macos.

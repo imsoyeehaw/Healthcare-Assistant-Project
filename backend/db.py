@@ -66,10 +66,10 @@ def log_audit_event(user_id: str, action: str, payload_summary: str) -> str:
 
         conn.execute(
             """
-            INSERT INTO audit_logs (user_id, action, event_hash, prev_hash)
-            VALUES (%s, %s, %s, %s)
+            INSERT INTO audit_logs (user_id, action, payload_summary, event_hash, prev_hash)
+            VALUES (%s, %s, %s, %s, %s)
             """,
-            (user_id, action, event_hash, prev_hash),
+            (user_id, action, payload_summary, event_hash, prev_hash),
         )
     return event_hash
 
