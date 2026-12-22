@@ -1,19 +1,20 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from pydantic import BaseModel
 from sanitizer import extract_clinical_summary, redact_pii
-from crypto import generate_user_dek, encrypt_record, decrypt_record
+from crypto import encrypt_record, decrypt_record
 from db import (
     get_embedding,
     save_encrypted_record,
     search_user_records,
     log_audit_event,
     ask_local_llm,
-)
+    get_or_create_user_dek,
+    get_user_dek,
+    crypto_shred_user)
 
 app = FastAPI(title="Zero-Trust Health Advisor API")
 
 MAX_FILE_BYTES = 10 * 1024 * 1024  # 10 MB limit
-DEMO_USER_DEKS: dict[str, bytes] = {}
 
 RED_FLAG_KEYWORDS = [
     "chest pain",
@@ -48,10 +49,8 @@ async def upload_health_record(user_id: str, file: UploadFile = File(...)):
     redaction_result = redact_pii(raw_summary)
     sanitized_text = redaction_result["sanitized_text"]
 
-    if user_id not in DEMO_USER_DEKS:
-        DEMO_USER_DEKS[user_id] = generate_user_dek()
-
-    encrypted_payload = encrypt_record(sanitized_text, DEMO_USER_DEKS[user_id])
+    dek = get_or_create_user_dek(user_id)
+    encrypted_payload = encrypt_record(sanitized_text, dek)
     embedding = get_embedding(sanitized_text[:4000])
 
     save_encrypted_record(
@@ -84,7 +83,8 @@ async def advisor_chat(req: ChatRequest):
             "answer": "Your message mentions symptoms that may require immediate medical attention. Please seek urgent medical care or contact emergency services right away.",
         }
 
-    if req.user_id not in DEMO_USER_DEKS:
+    dek = get_user_dek(req.user_id)
+    if dek is None:
         raise HTTPException(status_code=404, detail="No records or encryption key found for this user.")
 
     query_embedding = get_embedding(req.question)
@@ -93,7 +93,7 @@ async def advisor_chat(req: ChatRequest):
         raise HTTPException(status_code=404, detail="No health records found for this user.")
 
     decrypted_chunks = [
-        decrypt_record(nonce_b64, ciphertext_b64, DEMO_USER_DEKS[req.user_id])
+        decrypt_record(nonce_b64, ciphertext_b64, dek)
         for nonce_b64, ciphertext_b64 in rows
     ]
 
@@ -105,4 +105,23 @@ async def advisor_chat(req: ChatRequest):
         "urgency": "ROUTINE",
         "audit_hash": audit_hash,
         "answer": answer,
+    }
+
+@app.delete("/records/{user_id}")
+def delete_user_records(user_id: str):
+    records_deleted, keys_deleted = crypto_shred_user(user_id)
+    if records_deleted == 0 and keys_deleted == 0:
+        raise HTTPException(status_code=404, detail="No data or key found for this user.")
+
+    audit_hash = log_audit_event(
+        user_id=user_id,
+        action="CRYPTO_SHRED",
+        payload_summary=f"records_deleted={records_deleted},keys_deleted={keys_deleted}",
+    )
+    return {
+        "status": "shredded",
+        "user_id": user_id,
+        "records_deleted": records_deleted,
+        "keys_deleted": keys_deleted,
+        "audit_hash": audit_hash,
     }

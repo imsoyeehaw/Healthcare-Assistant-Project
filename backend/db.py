@@ -2,6 +2,11 @@ import hashlib
 import os
 import httpx
 import psycopg
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from dotenv import load_dotenv
+import base64
+
+load_dotenv() 
 
 DB_URL = os.getenv(
     "DATABASE_URL",
@@ -11,6 +16,11 @@ OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
 EMBED_MODEL = "nomic-embed-text"
 CHAT_MODEL = "llama3.1:8b"
 
+MASTER_KEK_B64 = os.getenv("MASTER_KEK_B64")
+if not MASTER_KEK_B64:
+    raise RuntimeError("MASTER_KEK_B64 is not set in the environment.")
+
+KEK_CIPHER = AESGCM(base64.b64decode(MASTER_KEK_B64))
 
 def get_embedding(text: str) -> list[float]:
     """Generates a 768-dim vector embedding locally via Ollama."""
@@ -102,3 +112,63 @@ def ask_local_llm(user_question: str, context_chunks: list[str]) -> str:
     )
     resp.raise_for_status()
     return resp.json()["message"]["content"]
+
+def get_or_create_user_dek(user_id: str) -> bytes:
+    """Fetch and unwrap an existing user's DEK, or generate and store a new one."""
+    aad = user_id.encode("utf-8")
+    with psycopg.connect(DB_URL) as conn:
+        row = conn.execute(
+            "SELECT wrapped_dek_b64, dek_nonce_b64 FROM user_keys WHERE user_id = %s",
+            (user_id,),
+        ).fetchone()
+
+        if row:
+            wrapped_dek = base64.b64decode(row[0])
+            nonce = base64.b64decode(row[1])
+            return KEK_CIPHER.decrypt(nonce, wrapped_dek, aad)
+
+        dek = AESGCM.generate_key(bit_length=256)
+        nonce = os.urandom(12)
+        wrapped_dek = KEK_CIPHER.encrypt(nonce, dek, aad)
+
+        conn.execute(
+            """
+            INSERT INTO user_keys (user_id, wrapped_dek_b64, dek_nonce_b64)
+            VALUES (%s, %s, %s)
+            """,
+            (
+                user_id,
+                base64.b64encode(wrapped_dek).decode("utf-8"),
+                base64.b64encode(nonce).decode("utf-8"),
+            ),
+        )
+        return dek
+
+
+def get_user_dek(user_id: str) -> bytes | None:
+    """Read-only lookup so /advisor/chat never creates a key for an unknown user."""
+    aad = user_id.encode("utf-8")
+    with psycopg.connect(DB_URL) as conn:
+        row = conn.execute(
+            "SELECT wrapped_dek_b64, dek_nonce_b64 FROM user_keys WHERE user_id = %s",
+            (user_id,),
+        ).fetchone()
+    if not row:
+        return None
+    return KEK_CIPHER.decrypt(
+        base64.b64decode(row[1]),
+        base64.b64decode(row[0]),
+        aad,
+    )
+
+
+def crypto_shred_user(user_id: str) -> tuple[int, int]:
+    """Delete both the user's encrypted records and their wrapped DEK atomically."""
+    with psycopg.connect(DB_URL) as conn:
+        rec_cur = conn.execute(
+            "DELETE FROM health_records WHERE user_id = %s", (user_id,)
+        )
+        key_cur = conn.execute(
+            "DELETE FROM user_keys WHERE user_id = %s", (user_id,)
+        )
+    return rec_cur.rowcount, key_cur.rowcount

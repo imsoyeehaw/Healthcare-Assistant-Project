@@ -7,3 +7,9 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     prev_hash TEXT NOT NULL,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
+CREATE TABLE IF NOT EXISTS user_keys (
+    user_id TEXT PRIMARY KEY,
+    wrapped_dek_b64 TEXT NOT NULL,
+    dek_nonce_b64 TEXT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);

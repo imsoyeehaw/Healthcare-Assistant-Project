@@ -33,3 +33,14 @@
 - **Result:** **PASS**
 - **Planned Hardening:** Periodically anchor the latest `event_hash` outside the database (e.g., an external append-only log) so an attacker with full DB write access cannot truncate and rebuild the entire chain from `GENESIS`.
 
+## 4. Persistent Envelope Encryption & Crypto-Shredding
+- **Threat:** In-memory encryption keys (`DEMO_USER_DEKS`) are lost on server restart, and deleting database rows alone may leave backups recoverable. Additionally, an attacker with DB access could attempt to swap one user's wrapped DEK onto another user's row.
+- **Controls Tested:**
+  - AES-256-GCM envelope encryption: per-user DEKs wrapped by `MASTER_KEK_B64` and persisted in `user_keys`.
+  - `user_id` bound as Additional Authenticated Data (AAD) during wrap/unwrap.
+  - `DELETE /records/{user_id}` endpoint atomically removing both `health_records` and `user_keys` rows and logging a `CRYPTO_SHRED` audit event.
+- **Test Cases:**
+  1. Uploaded `patient_01`, restarted `uvicorn`, and queried `/advisor/chat` → Decrypted and answered cleanly using the persisted wrapped DEK.
+  2. Verified stale ciphertext encrypted under an earlier key fails closed with `InvalidTag`.
+  3. Called `DELETE /records/patient_01` and re-queried `/advisor/chat` → Returned `404 Not Found`; `verify_audit.py` confirmed the `CRYPTO_SHRED` entry in the hash chain.
+- **Result:** **PASS**
