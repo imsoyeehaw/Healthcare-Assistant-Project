@@ -5,6 +5,7 @@ import psycopg
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from dotenv import load_dotenv
 import base64
+import re
 
 load_dotenv() 
 
@@ -83,10 +84,21 @@ def log_audit_event(user_id: str, action: str, payload_summary: str) -> str:
         )
     return event_hash
 
+_DELIMITER_TAG_RE = re.compile(
+    r"<\s*/?\s*patient_record\b[^>]*>",
+    re.IGNORECASE,
+)
+
+def neutralize_delimiter_tags(text: str) -> str:
+    """Escape literal <patient_record> tags so untrusted text cannot forge boundaries."""
+    return _DELIMITER_TAG_RE.sub(
+        lambda m: m.group(0).replace("<", "&lt;").replace(">", "&gt;"),
+        text,
+    )
 
 def ask_local_llm(user_question: str, context_chunks: list[str]) -> str:
     """Queries local Llama 3.1 with XML delimiters to mitigate prompt injection."""
-    joined_context = "\n---\n".join(context_chunks)
+    joined_context = "\n---\n".join(neutralize_delimiter_tags(chunk) for chunk in context_chunks)
     system_prompt = (
         "You are a privacy-first personal healthcare advisor. "
         "Answer using ONLY the de-identified health records inside <patient_record> tags. "
