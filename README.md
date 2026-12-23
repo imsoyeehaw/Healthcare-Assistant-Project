@@ -1,9 +1,7 @@
 # Specialised Healthcare Assistant 
 Detailed project progress logs and resources to be found at [Projects Homepage](https://imsoyeehaw.notion.site/Healthcare-Assistant-Project-43966c4728a180438721c32efc1685e9?source=copy_link)
 
-# Zero-Trust Health Advisor
-
-A privacy-first, local RAG (Retrieval-Augmented Generation) backend for querying FHIR R4 health records without sending Protected Health Information (PHI) to external cloud APIs. Built with FastAPI, Microsoft Presidio, AES-256-GCM envelope encryption, PostgreSQL (`pgvector`), and local Ollama inference.
+A privacy-first, local RAG (Retrieval-Augmented Generation) application for querying FHIR R4 health records without sending Protected Health Information (PHI) to external cloud APIs. Built with FastAPI, Microsoft Presidio, AES-256-GCM envelope encryption, PostgreSQL (`pgvector`), local Ollama inference, and a Streamlit demo UI.
 
 ---
 
@@ -11,7 +9,7 @@ A privacy-first, local RAG (Retrieval-Augmented Generation) backend for querying
 
 ```mermaid
 flowchart LR
-    Client[Client / curl] -->|FHIR JSON| API[FastAPI Backend]
+    Client[Streamlit UI / curl] -->|FHIR JSON| API[FastAPI Backend]
     Client -->|Question| API
 
     subgraph Local Ingestion & Privacy Layer
@@ -44,6 +42,7 @@ flowchart LR
 | **Crypto-Shredding** | `DELETE /records/{user_id}` atomically deletes `health_records` and `user_keys` rows | Residual recoverable data after deletion requests |
 | **Tenant Isolation** | Mandatory `WHERE user_id = %s` SQL pre-filter *before* `pgvector` similarity search | Cross-patient RAG retrieval leakage |
 | **Prompt Injection Hardening** | Regex escaping (`&lt;` / `&gt;`) of literal `<patient_record>` tags before LLM wrapping + strict system prompt | Indirect prompt injection (OWASP LLM01:2026) |
+| **Frontend Output Safety** | Streamlit UI renders LLM replies as plain text (`st.text()`) instead of Markdown | Data exfiltration via auto-fetched injected Markdown images/links |
 | **Tamper-Evident Auditing** | SHA-256 hash-chained `audit_logs` anchored at `GENESIS` with metadata-only `payload_summary`, verified via `verify_audit.py` | Silent log tampering, deletion, or linkage breaks |
 
 ---
@@ -51,6 +50,7 @@ flowchart LR
 ## Tech Stack
 
 - **Backend:** Python, FastAPI, Uvicorn, `httpx`, `psycopg`, `python-dotenv`, `cryptography`
+- **Frontend:** Streamlit (demo UI with tenant switching, redaction/ciphertext inspection, advisor chat, and crypto-shredding)
 - **PII Redaction:** Microsoft Presidio
 - **Database:** PostgreSQL + `pgvector` (Docker, bound to `127.0.0.1:5432`)
 - **Local LLM / Embeddings:** Ollama running `llama3.1:8b` and `nomic-embed-text` (Apple Silicon Metal acceleration)
@@ -68,6 +68,8 @@ flowchart LR
 │   ├── sanitizer.py         # FHIR extraction & Presidio PII redaction
 │   ├── verify_audit.py      # Recomputes and verifies SHA-256 audit log chain
 │   └── .env                 # Local secrets (gitignored — contains MASTER_KEK_B64)
+├── frontend/
+│   └── app.py               # Streamlit demo UI (plain-text chat, redaction & ciphertext viewer)
 ├── docker/
 │   ├── docker-compose.yml   # Local PostgreSQL + pgvector service
 │   └── init.sql             # Schema: health_records, user_keys, audit_logs
@@ -98,21 +100,32 @@ ollama pull nomic-embed-text
 cd backend
 source .venv/bin/activate
 pip install -r requirements.txt
+pip install streamlit httpx
 ```
 Generate a 256-bit Master KEK and save it to `backend/.env`:
 ```bash
 python3 -c "import os, base64; print('MASTER_KEK_B64=' + base64.b64encode(os.urandom(32)).decode())" > .env
 ```
 
-### 4. Run the API Server
+### 4. Run the API Server (Terminal 1)
 ```bash
+cd backend
+source .venv/bin/activate
 uvicorn main:app --reload
 ```
 API will be available at `http://127.0.0.1:8000` (interactive docs at `/docs`).
 
+### 5. Run the Streamlit Frontend (Terminal 2)
+```bash
+cd frontend
+source ../backend/.venv/bin/activate
+streamlit run app.py
+```
+The UI will open at `http://localhost:8501`, allowing you to switch `user_id` tenants, upload FHIR JSON bundles, inspect redacted entities and encrypted storage blobs, chat with the local advisor, and trigger crypto-shredding.
+
 ---
 
-## Usage & Verification
+## CLI Usage & Verification
 
 ### Upload a FHIR Bundle
 ```bash
@@ -152,9 +165,9 @@ Full test methodology and evidence are documented in [`docs/security-assessment.
 
 ## Known Limitations & Production Roadmap
 
-This is a local portfolio MVP. Moving to production would additionally require:
-- **Authentication (AuthN):** `user_id` is currently passed directly in requests for local testing. A production deployment requires JWT/OAuth2 verification and binding `user_id` to the authenticated session.
+This is a local-first portfolio MVP designed to keep PHI on-device. Moving to a hosted production deployment would additionally require:
+- **Authentication (AuthN):** `user_id` is currently entered directly in the Streamlit sidebar / API requests for local testing. A production deployment requires JWT/OAuth2 verification and binding `user_id` to the authenticated session.
 - **KMS / HSM Backing:** Replace the local `.env` `MASTER_KEK_B64` with a managed KMS (e.g., AWS KMS, HashiCorp Vault) with key rotation.
 - **External Audit Anchoring:** Periodically replicate the latest `event_hash` to an external append-only store to prevent an attacker with full DB write access from rebuilding the hash chain from `GENESIS`.
 - **Transport & API Hardening:** Add TLS termination, strict CORS policies, and rate limiting on `/advisor/chat`.
-- **Frontend Output Safety:** Any future UI should sanitize/disable untrusted markdown links and auto-fetched images to block data exfiltration via rendered output.
+- **Frontend Output Safety (Custom UIs):** The included Streamlit demo avoids rendering untrusted Markdown via `st.text()`; any future web UI must similarly sanitize/disable untrusted Markdown links and auto-fetched images.
