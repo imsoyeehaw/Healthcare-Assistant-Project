@@ -155,7 +155,7 @@ python3 verify_audit.py
 
 ## Adversarial Security Testing
 
-Full test methodology and evidence are documented in [`docs/security-assessment.md`](docs/security-assessment.md), covering:
+Full test methodology and evidence are documented in [`docs/security-checks.md`](docs/security-checks.md), covering:
 1. **Tenant Isolation** — Cross-user similarity queries fail closed via SQL pre-filtering.
 2. **Indirect Prompt Injection** — Escaped `</patient_record>` breakout attempts inside FHIR text cannot override system instructions.
 3. **Audit Log Tampering** — Modified `payload_summary` or broken `prev_hash` links are detected immediately by `verify_audit.py`.
